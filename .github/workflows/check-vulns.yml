@@ -3,15 +3,29 @@ name: Reusable flow to check for vulns in dependencies of a Nsolid branch
 on:
   workflow_call:
     inputs:
+      nsolidRepository:
+        type: string
+        default: 'nodesource/nsolid'
+        description: 'N|Solid repository to scan'
       nsolidStream:
         type: string
         default: 'main'
         description: 'N|Solid branch or ref to scan'
     secrets:
+      NSOLID_REPO_TOKEN:
+        required: false
+        description: 'Token with read access to the selected N|Solid repository'
       NVD_API_KEY:
         required: true
   workflow_dispatch:
     inputs:
+      nsolidRepository:
+        type: choice
+        default: 'nodesource/nsolid'
+        description: 'N|Solid repository to scan'
+        options:
+          - nodesource/nsolid
+          - nodesource/nsolid-private
       nsolidStream:
         type: string
         default: 'main'
@@ -56,7 +70,8 @@ jobs:
       - name: Checkout Nsolid repo
         uses: actions/checkout@v4
         with:
-          repository: nodesource/nsolid
+          repository: ${{ inputs.nsolidRepository }}
+          token: ${{ secrets.NSOLID_REPO_TOKEN || secrets.GITHUB_TOKEN }}
           path: nsolid
           ref: ${{ inputs.nsolidStream }}
       - name: Run the check
