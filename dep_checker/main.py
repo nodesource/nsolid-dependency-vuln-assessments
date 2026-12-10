@@ -22,11 +22,13 @@ from gql import gql, Client
 from gql.transport.aiohttp import AIOHTTPTransport
 from nvdlib import searchCVE  # type: ignore
 from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 from typing import Optional, List
 from pathlib import Path
 
 import json
 import logging
+import re
 import sys
 import traceback
 
@@ -322,6 +324,65 @@ def query_ghad(
     return found_vulnerabilities
 
 
+def keyword_cve_applies(
+    cve, keyword: str, version: str, products: Optional[set[str]] = None
+) -> bool:
+    configurations = getattr(cve, "configurations", None)
+    if not configurations:
+        return True
+    products = {product.casefold() for product in products or {keyword}}
+
+    nodes = list(configurations)
+    while nodes:
+        node = nodes.pop()
+        # shortcut: any negation keeps the CVE for triage; refine if it causes false matches.
+        if getattr(node, "negate", False):
+            return True
+        nodes.extend(getattr(node, "nodes", []))
+        nodes.extend(getattr(node, "children", []))
+        for match in getattr(node, "cpeMatch", []):
+            if not match.vulnerable:
+                continue
+            fields = match.criteria.split(":")
+            if len(fields) != 13:
+                return True
+            if any(char in fields[4] for char in "*?\\"):
+                return True
+            # A Node.js advisory may describe a bundled dependency, using Node's version.
+            if fields[3:5] == ["nodejs", "node.js"]:
+                return True
+            if fields[4].casefold() not in products:
+                continue
+            # Only numeric releases have unambiguous ordering across these ecosystems.
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
+                return True
+            installed = Version(version)
+            cpe_version = fields[5]
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", cpe_version):
+                if installed != Version(cpe_version):
+                    continue
+            if fields[6] != "*":
+                return True
+            bounds = (
+                ("versionStartIncluding", lambda bound: installed >= bound),
+                ("versionStartExcluding", lambda bound: installed > bound),
+                ("versionEndIncluding", lambda bound: installed <= bound),
+                ("versionEndExcluding", lambda bound: installed < bound),
+            )
+            versions = [getattr(match, field)
+                        for field, _ in bounds if hasattr(match, field)]
+            if cpe_version != "*":
+                versions.append(cpe_version)
+            if not all(
+                re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", value) for value in versions
+            ):
+                return True
+            if all(compare(Version(getattr(match, field)))
+                   for field, compare in bounds if hasattr(match, field)):
+                return True
+    return False
+
+
 def query_nvd(
     dependencies: dict[str, Dependency], api_key: Optional[str], repo_path: Path
 ) -> list[Vulnerability]:
@@ -341,16 +402,24 @@ def query_nvd(
         query_results = [
             cve
             for cve in searchCVE(
-                virtualMatchString=dep.get_cpe(repo_path),
+                cpeName=dep.get_cpe(repo_path),
                 keywordSearch=dep.keyword,
                 key=api_key,
-                delay=6 if api_key else False,
+                delay=6 if api_key else None,
             )
             if cve.id not in ignore_list
         ]
         if query_results:
             version = dep.version_parser(repo_path)
             for cve in query_results:
+                if dep.keyword and not keyword_cve_applies(
+                    cve, dep.keyword, version, dep.nvd_products
+                ):
+                    print(
+                        f"Info: NVD keyword filter excluded {cve.id} ({name} {version})",
+                        file=sys.stderr,
+                    )
+                    continue
                 # Extract severity from CVE metrics
                 severity = None
                 try:
