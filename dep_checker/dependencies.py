@@ -18,11 +18,15 @@ class Dependency:
         cpe: Optional[CPE] = None,
         npm_name: Optional[str] = None,
         keyword: Optional[str] = None,
+        nvd_products: Optional[set[str]] = None,
     ):
         self.version_parser = version_parser
         self.cpe = cpe
         self.npm_name = npm_name
         self.keyword = keyword
+        self.nvd_products = nvd_products if nvd_products is not None else (
+            {keyword} if keyword else set()
+        )
 
     def get_cpe(self, repo_path: Path) -> Optional[str]:
         if self.cpe:
@@ -124,7 +128,8 @@ dependencies_info: dict[str, Dependency] = {
         version_parser=vp.get_nghttp3_version, cpe=None, keyword="nghttp3"
     ),
     "ngtcp2": Dependency(
-        version_parser=vp.get_ngtcp2_version, cpe=None, keyword="ngtcp2"
+        version_parser=vp.get_ngtcp2_version,
+        cpe=CPE(vendor="tatsuhiro-t", product="ngtcp2"),
     ),
     "nghttp2": Dependency(
         version_parser=vp.get_nghttp2_version,
@@ -140,7 +145,8 @@ dependencies_info: dict[str, Dependency] = {
         cpe=CPE(vendor="icu-project", product="international_components_for_unicode"),
     ),
     "HdrHistogram": Dependency(
-        version_parser=lambda x: "0.11.2", cpe=None, keyword="hdrhistogram"
+        version_parser=lambda x: "0.11.2", cpe=None, keyword="hdrhistogram",
+        nvd_products={"hdrhistogram", "hdrhistogram_c"},
     ),
     "corepack": Dependency(
         version_parser=vp.get_corepack_version,
@@ -156,6 +162,7 @@ dependencies_info: dict[str, Dependency] = {
         ),
         cpe=None,
         keyword="cjs-module-lexer",
+        nvd_products={"cjs-module-lexer", "cjs_module_lexer"},
         npm_name="cjs-module-lexer",
     ),
     "c-ares": Dependency(

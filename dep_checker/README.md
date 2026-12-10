@@ -58,6 +58,13 @@ non-affected version.
 
 ## Implementation details
 
+- CPE-based searches, including ngtcp2, only return CVEs with NVD CPE
+  configurations. Unanalyzed CVEs without configurations can be missed.
+  Keyword-based searches retain unanalyzed results for manual triage and filter
+  analyzed results using configured product names and numeric version bounds.
+- Known branches use the curated lists in `dependencies_per_branch`; other refs
+  probe all dependency definitions. The current daily v22/v24 lists do not
+  include ngtcp2 or nghttp3.
 - For each dependency in Node's `deps/` folder, the script parses their version number and queries the databases to find
   vulnerabilities for that specific version.
 - The queries can return false positives (
